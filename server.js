@@ -4,8 +4,8 @@ const app = express();
 
 // Включаем CORS, чтобы запросы с вашего сайта на GitHub Pages проходили
 const allowedOrigins = [
-  'https://ВАШ_НИК.github.io', // Замените на ваш ник!
-  'http://localhost:3000'       // Для локального тестирования
+  'https://girlgaca636-art.github.io',  // твой ник, всё верно
+  'http://localhost:3000'
 ];
 
 app.use(cors({
