@@ -292,7 +292,7 @@ app.post('/api/wishes', async (req, res) => {
 const POLL = [
   { id: 'games', title: 'НАСТОЛКИ', icon: '🎲' },
   { id: 'karaoke', title: 'КАРАОКЕ', icon: '🎤' },
-  { id: 'dance', title: 'ТАНЦЫ', icon: '💃' },
+  { id: 'dance', title: 'ВАЙБИТЬ', icon: '👻' },
   { id: 'movie', title: 'КИНО', icon: '🍿' }
 ];
 
