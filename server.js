@@ -49,6 +49,47 @@ async function step(label, sql) {
   }
 }
 
+
+async function migrateOldTables() {
+  // One-time migration: older versions stored data in rsvps/wishes/achievements/votes.
+  // After rename to bday_* the data looked "lost" because new tables were empty.
+  const migrations = [
+    {
+      label: 'rsvps',
+      sql: `INSERT INTO ${T.rsvp} (client_id, name, going, created_at)
+            SELECT client_id, name, going, COALESCE(created_at, NOW()) FROM rsvps
+            ON CONFLICT (client_id) DO NOTHING`
+    },
+    {
+      label: 'wishes',
+      sql: `INSERT INTO ${T.wish} (client_id, name, text, created_at)
+            SELECT client_id, name, text, COALESCE(created_at, NOW()) FROM wishes
+            ON CONFLICT (client_id) DO NOTHING`
+    },
+    {
+      label: 'achievements',
+      sql: `INSERT INTO ${T.ach} (client_id, name, ach_id, title, created_at)
+            SELECT client_id, name, ach_id, title, COALESCE(created_at, NOW()) FROM achievements
+            ON CONFLICT (client_id, ach_id) DO NOTHING`
+    },
+    {
+      label: 'votes',
+      sql: `INSERT INTO ${T.vote} (client_id, option_id, created_at)
+            SELECT client_id, option_id, COALESCE(created_at, NOW()) FROM votes
+            ON CONFLICT (client_id) DO NOTHING`
+    }
+  ];
+
+  for (const m of migrations) {
+    try {
+      const r = await pool.query(m.sql);
+      if (r.rowCount) console.log('MIGRATED ' + m.label + ': ' + r.rowCount + ' rows');
+    } catch (e) {
+      // Old table may not exist (fresh DB) - that's fine.
+      console.log('MIGRATE SKIP (' + m.label + '): ' + e.message);
+    }
+  }
+}
 async function initDb() {
   if (!pool) {
     console.log('DATABASE_URL не задан — работаем в памяти (данные сбросятся при рестарте)');
@@ -85,6 +126,9 @@ async function initDb() {
       option_id TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
+
+  await migrateOldTables();
+
   console.log('Таблицы проверены');
 }
 
