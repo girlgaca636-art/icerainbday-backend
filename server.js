@@ -32,27 +32,45 @@ async function q(sql, params = []) {
   return res.rows;
 }
 
+const T = {
+  rsvp: 'bday_rsvp',
+  wish: 'bday_wish',
+  ach: 'bday_achievement',
+  vote: 'bday_vote'
+};
+
+const dbErrors = [];
+async function step(label, sql) {
+  try {
+    await q(sql);
+  } catch (e) {
+    console.error('DB STEP FAILED (' + label + '):', e.message);
+    dbErrors.push(label + ': ' + e.message);
+  }
+}
+
 async function initDb() {
   if (!pool) {
     console.log('DATABASE_URL не задан — работаем в памяти (данные сбросятся при рестарте)');
     return;
   }
-  await q(`
-    CREATE TABLE IF NOT EXISTS rsvps (
+  await step('rsvp', `
+    CREATE TABLE IF NOT EXISTS ${T.rsvp} (
       client_id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       going BOOLEAN NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-  await q(`
-    CREATE TABLE IF NOT EXISTS wishes (
+  await step('rsvp columns', `ALTER TABLE ${T.rsvp} ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+  await step('wish', `
+    CREATE TABLE IF NOT EXISTS ${T.wish} (
       client_id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       text TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-  await q(`
-    CREATE TABLE IF NOT EXISTS achievements (
+  await step('ach', `
+    CREATE TABLE IF NOT EXISTS ${T.ach} (
       id BIGSERIAL PRIMARY KEY,
       client_id TEXT NOT NULL,
       name TEXT,
@@ -60,14 +78,14 @@ async function initDb() {
       title TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-  await q(`CREATE UNIQUE INDEX IF NOT EXISTS achievements_once ON achievements (client_id, ach_id)`);
-  await q(`
-    CREATE TABLE IF NOT EXISTS votes (
+  await step('ach index', `CREATE UNIQUE INDEX IF NOT EXISTS ${T.ach}_once ON ${T.ach} (client_id, ach_id)`);
+  await step('vote', `
+    CREATE TABLE IF NOT EXISTS ${T.vote} (
       client_id TEXT PRIMARY KEY,
       option_id TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-  console.log('Таблицы готовы');
+  console.log('Таблицы проверены');
 }
 
 const dbReady = initDb().catch((err) => {
@@ -90,7 +108,7 @@ function isoAt(row) {
 async function readRsvps() {
   if (pool) {
     try {
-      return (await q('SELECT client_id, name, going, created_at FROM rsvps ORDER BY created_at ASC')).map((r) => ({
+      return (await q(`SELECT client_id, name, going, created_at FROM ${T.rsvp} ORDER BY created_at ASC`)).map((r) => ({
         client_id: r.client_id,
         name: r.name,
         going: r.going,
@@ -109,7 +127,7 @@ async function writeRsvp(rec) {
   if (!pool) return;
   try {
     await q(
-      `INSERT INTO rsvps (client_id, name, going) VALUES ($1, $2, $3)
+      `INSERT INTO ${T.rsvp} (client_id, name, going) VALUES ($1, $2, $3)
        ON CONFLICT (client_id) DO UPDATE SET name = EXCLUDED.name, going = EXCLUDED.going`,
       [rec.client_id, rec.name, rec.going]
     );
@@ -177,7 +195,7 @@ app.post('/api/achievements', async (req, res) => {
   if (pool) {
     try {
       await q(
-        `INSERT INTO achievements (client_id, name, ach_id, title) VALUES ($1, $2, $3, $4)
+        `INSERT INTO ${T.ach} (client_id, name, ach_id, title) VALUES ($1, $2, $3, $4)
          ON CONFLICT (client_id, ach_id) DO NOTHING`,
         [clientId, name, achId, title]
       );
@@ -193,7 +211,7 @@ app.get('/api/achievements', async (req, res) => {
   if (pool) {
     try {
       const rows = await q(
-        `SELECT name, title, created_at FROM achievements ORDER BY created_at DESC LIMIT 40`
+        `SELECT name, title, created_at FROM ${T.ach} ORDER BY created_at DESC LIMIT 40`
       );
       return res.json({ items: rows.map((r) => ({ name: r.name, title: r.title, at: isoAt(r) })) });
     } catch (e) {
@@ -215,7 +233,7 @@ const badWords = /(хуй|пизд|ебан|еба|бляд|сук[аи]|fuck|sh
 async function readWishes() {
   if (pool) {
     try {
-      return (await q('SELECT client_id, name, text, created_at FROM wishes ORDER BY created_at ASC LIMIT 120')).map((r) => ({
+      return (await q(`SELECT client_id, name, text, created_at FROM ${T.wish} ORDER BY created_at ASC LIMIT 120`)).map((r) => ({
         client_id: r.client_id,
         name: r.name,
         text: r.text,
@@ -253,7 +271,7 @@ app.post('/api/wishes', async (req, res) => {
   if (pool) {
     try {
       await q(
-        `INSERT INTO wishes (client_id, name, text) VALUES ($1, $2, $3)
+        `INSERT INTO ${T.wish} (client_id, name, text) VALUES ($1, $2, $3)
          ON CONFLICT (client_id) DO UPDATE SET name = EXCLUDED.name, text = EXCLUDED.text`,
         [clientId, name, text]
       );
@@ -281,7 +299,7 @@ const POLL = [
 async function readVotes() {
   if (pool) {
     try {
-      return (await q('SELECT client_id, option_id FROM votes')).map((r) => ({
+      return (await q(`SELECT client_id, option_id FROM ${T.vote}`)).map((r) => ({
         client_id: r.client_id,
         option: r.option_id
       }));
@@ -316,7 +334,7 @@ app.post('/api/poll', async (req, res) => {
   if (pool) {
     try {
       await q(
-        `INSERT INTO votes (client_id, option_id) VALUES ($1, $2)
+        `INSERT INTO ${T.vote} (client_id, option_id) VALUES ($1, $2)
          ON CONFLICT (client_id) DO UPDATE SET option_id = EXCLUDED.option_id`,
         [clientId, option]
       );
@@ -330,7 +348,7 @@ app.post('/api/poll', async (req, res) => {
 /* ---------- прочее ---------- */
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, db: Boolean(pool), time: new Date().toISOString() });
+  res.json({ ok: true, db: Boolean(pool), errors: dbErrors.slice(0, 6), time: new Date().toISOString() });
 });
 
 app.use((req, res) => res.status(404).json({ error: 'not_found' }));
