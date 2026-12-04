@@ -129,6 +129,7 @@ function rsvpPayload(rows, clientId) {
     not_going_details: notGoing.map((r) => ({ name: r.name, at: r.at })),
     me: me ? { name: me.name, going: me.going } : null,
     first: going[0] ? { name: going[0].name, at: going[0].at } : null,
+    second: going[1] ? { name: going[1].name, at: going[1].at } : null,
     last: going.length ? { name: going[going.length - 1].name, at: going[going.length - 1].at } : null,
     total: rows.length
   };
