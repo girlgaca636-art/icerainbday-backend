@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const app = express();
+app.use('/api/auction', require('./auction-routes'));
 
 // Включаем CORS, чтобы запросы с вашего сайта на GitHub Pages проходили
 const allowedOrigins = [
